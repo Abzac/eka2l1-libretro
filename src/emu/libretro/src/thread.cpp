@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <libretro_state.h>
+#include <libretro_input_queue.h>
 
 #include <common/log.h>
 #include <common/thread.h>
 #include <drivers/graphics/backend/context_libretro.h>
+#include <kernel/kernel.h>
+#include <cstdio>
+#include <cstdlib>
 
 #include <chrono>
 
@@ -102,16 +106,25 @@ namespace eka2l1::libretro {
         if (!pending_content_.empty()) {
             if (!load_content(pending_content_)) {
                 LOG_ERROR(FRONTEND_CMDLINE, "Could not start {}", pending_content_);
+                content_exited.store(true, std::memory_order_release);
             }
             pending_content_.clear();
         }
 
         while (!should_quit_.load()) {
+            host_input::deliver(winserv_.load());
             symsys->loop();
         }
     }
 
     void emulator::shut_down() {
+        const auto step = [](const char *name) {
+            if (std::getenv("EKA_TRACE_SHUTDOWN")) {
+                std::fprintf(stderr, "EKA2L1 teardown: %s\n", name);
+                std::fflush(stderr);
+            }
+        };
+        step("stop");
         should_quit_.store(true);
 
         // Aborted first: the OS thread may be waiting on the driver for a
@@ -122,22 +135,33 @@ namespace eka2l1::libretro {
         }
 
         if (os_thread_ && os_thread_->joinable()) {
+            if (symsys && symsys->get_cpu()) {
+                symsys->request_exit();
+                if (auto *kernel = symsys->get_kernel_system()) {
+                    kernel->stop_cores_idling();
+                }
+            }
+            step("join guest");
             os_thread_->join();
         }
 
         os_thread_.reset();
+        host_input::deliver(nullptr);
 
         // The window server goes with the system
         winserv_.store(nullptr);
 
         if (symsys) {
+            step("detach graphics");
             symsys->set_graphics_driver(nullptr);
         }
 
         // Its GL objects go with the frontend's context still current
+        step("release graphics");
         graphics_driver_.reset();
         window_.reset();
 
+        step("release Symbian");
         symsys.reset();
         app_settings.reset();
 
@@ -147,5 +171,6 @@ namespace eka2l1::libretro {
             audio_driver_.reset();
         }
         brought_up_ = false;
+        step("finished");
     }
 }

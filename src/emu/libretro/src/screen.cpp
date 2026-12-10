@@ -10,6 +10,7 @@
 // the screen's own size - scaling it up is RetroArch's job.
 
 #include <libretro_state.h>
+#include <libretro_input_queue.h>
 
 #include <common/log.h>
 #include <drivers/graphics/common.h>
@@ -154,7 +155,7 @@ namespace eka2l1::libretro {
         evt.key_.code_ = static_cast<int>(scan_code);
         evt.key_.state_ = pressed ? drivers::key_state::pressed : drivers::key_state::released;
 
-        winserv->queue_input_from_driver(evt);
+        host_input::post(evt, *symsys);
     }
 
     void emulator::touch(const int x, const int y, const int action) {
@@ -173,6 +174,6 @@ namespace eka2l1::libretro {
         evt.mouse_.action_ = static_cast<drivers::mouse_action>(action);
         evt.mouse_.raw_screen_pos_ = false;
 
-        winserv->queue_input_from_driver(evt);
+        host_input::post(evt, *symsys);
     }
 }

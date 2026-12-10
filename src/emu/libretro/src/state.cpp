@@ -141,6 +141,7 @@ namespace eka2l1::libretro {
     }
 
     bool emulator::bring_up(const std::string &data_root) {
+        content_exited.store(false, std::memory_order_relaxed);
         data_root_ = data_root;
         unpack_resources();
         eka2l1::set_runtime_resource_root(data_root);

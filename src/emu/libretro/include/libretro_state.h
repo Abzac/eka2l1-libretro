@@ -65,6 +65,8 @@ namespace eka2l1::libretro {
         // something already installed. See CONTENT_MODEL.md for why those two
         // and not a path to "the game".
         bool load_content(const std::string &path);
+        // Written by Symbian's application server, consumed on the frontend thread.
+        std::atomic<bool> content_exited{false};
 
         // Start the emulator: its graphics driver, on the calling thread - the
         // frontend's, where its GL context is current, the only thread GL may

@@ -65,17 +65,19 @@ namespace eka2l1::epoc {
     }
 
     void font_atlas::destroy(drivers::graphics_driver *driver) {
-        if (atlas_handle_) {
+        // Backport of upstream 3b811d1378. The driver may already be gone
+        // when the application server destroys its last font on shutdown.
+        if (atlas_handle_ && driver) {
             drivers::graphics_command_builder builder;
             builder.destroy_bitmap(atlas_handle_);
 
             drivers::command_list retrieved = builder.retrieve_command_list();
             driver->submit_command_list(retrieved);
 
-            atlas_handle_ = 0;
-            atlas_data_.reset();
         }
 
+        atlas_handle_ = 0;
+        atlas_data_.reset();
         pack_state_.reset();
 
         last_use_.clear();

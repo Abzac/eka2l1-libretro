@@ -321,7 +321,9 @@ namespace eka2l1::libretro {
         cmdline.launch_cmd_ = epoc::apa::command_create;
 
         kern->lock();
-        const bool launched = alserv->launch_app(*reg, cmdline, nullptr, nullptr);
+        const bool launched = alserv->launch_app(*reg, cmdline, nullptr, [this](kernel::process *) {
+            content_exited.store(true, std::memory_order_release);
+        });
         kern->unlock();
 
         if (!launched) {

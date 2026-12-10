@@ -368,6 +368,10 @@ RETRO_API void retro_set_controller_port_device(unsigned, unsigned) {}
 RETRO_API void retro_reset(void) {}
 
 RETRO_API void retro_run(void) {
+    if (emu.content_exited.exchange(false, std::memory_order_acquire) && env_cb) {
+        env_cb(RETRO_ENVIRONMENT_SHUTDOWN, nullptr);
+        return;
+    }
     if (input_poll_cb)
         input_poll_cb();
 
