@@ -7,9 +7,15 @@ on:
   push:
     branches: [libretro]
   workflow_dispatch:
+    inputs:
+      windows_ref:
+        description: 'Optional Git ref for a Windows-only comparison build'
+        required: false
+        type: string
 
 jobs:
   linux:
+    if: ${{ !inputs.windows_ref }}
     name: Linux ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
@@ -64,6 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.windows_ref || github.sha }}
           fetch-depth: 0
           submodules: recursive
 
@@ -94,6 +101,7 @@ jobs:
           path: dist/
 
   macos:
+    if: ${{ !inputs.windows_ref }}
     name: macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
@@ -134,6 +142,7 @@ jobs:
           path: dist/
 
   android:
+    if: ${{ !inputs.windows_ref }}
     name: Android ${{ matrix.abi }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
