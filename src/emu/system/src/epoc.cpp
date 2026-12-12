@@ -607,7 +607,7 @@ namespace eka2l1 {
         std::string get_device_drive_path(const drive_number drv);
         bool remount_device_drives();
         zip_mount_error mount_game_zip(drive_number drv, const drive_media media, const std::string &zip_path, const std::uint32_t attrib = io_attrib_none, progress_changed_callback progress_cb = nullptr, cancel_requested_callback cancel_cb = nullptr);
-        ngage_game_card_install_error install_ngage_game_card(const std::string &card_path, std::function<void(std::string)> game_name_found_cb, progress_changed_callback progress_cb = nullptr);
+        ngage_game_card_install_error install_ngage_game_card(const std::string &card_path, std::function<void(std::string)> game_name_found_cb, progress_changed_callback progress_cb = nullptr, bool whole_card = false);
         ngage_game_card_install_error install_ngage_game_card_archive(const std::string &archive_path, std::function<void(std::string)> game_name_found_cb, progress_changed_callback progress_cb);
         ngage_game_card_install_error find_singular_ngage_game(const std::string &system_apps_folder_path, apa_app_registry &result, ngage_game_card_layout *layout_out = nullptr);
         bool get_ngage_game_info_mounted(apa_app_registry &result);
@@ -1229,17 +1229,22 @@ namespace eka2l1 {
         }
 
         const ngage_game_card_install_error result = install_ngage_game_card(staging, game_name_found_cb,
-            install_progress_cb);
+            install_progress_cb, true);
 
         common::delete_folder(staging);
 
         return result;
     }
 
-    ngage_game_card_install_error system_impl::install_ngage_game_card(const std::string &card_path, std::function<void(std::string)> game_name_found_cb, progress_changed_callback progress_cb) {
+    ngage_game_card_install_error system_impl::install_ngage_game_card(const std::string &card_path, std::function<void(std::string)> game_name_found_cb, progress_changed_callback progress_cb, bool whole_card) {
         // An archive is unpacked first, so everything below only ever sees a real directory tree.
         if (!common::is_dir(card_path)) {
             return install_ngage_game_card_archive(card_path, game_name_found_cb, progress_cb);
+        }
+        if (!whole_card) {
+            const std::string drive = common::resolve_case_insensitive_path(card_path, "e");
+            if (common::is_dir(drive))
+                return install_ngage_game_card(drive, game_name_found_cb, progress_cb, true);
         }
 
         std::string system_folder_path = eka2l1::add_path(card_path, "\\system\\");
@@ -1329,15 +1334,18 @@ namespace eka2l1 {
 
         std::uint32_t copied_count = 0;
 
+        // A loose folder is a launcher package. Only System belongs to the guest.
+        const auto &copy_from = whole_card ? card_path : system_folder_path;
+        const auto &copy_to = whole_card ? drive_e_path_root : drive_e_path;
         const bool copied = common::copy_folder(
-            card_path, drive_e_path_root,
+            copy_from, copy_to,
             0,
             [&](const std::size_t copied, const std::size_t total) {
                 if (progress_cb)
                     progress_cb(copied * 100 / total, total_percentage);
             });
         if (!copied) {
-            LOG_ERROR(SYSTEM, "Failed to copy N-Gage card content from {} to {}", card_path, drive_e_path_root);
+            LOG_ERROR(SYSTEM, "Failed to copy N-Gage card content from {} to {}", copy_from, copy_to);
             return ngage_game_card_general_error;
         }
 

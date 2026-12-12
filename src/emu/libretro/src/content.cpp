@@ -70,8 +70,11 @@ namespace eka2l1::libretro {
             std::vector<std::string> paths;
             std::error_code ec;
             if (fs::is_directory(path, ec)) {
-                for (auto it = fs::recursive_directory_iterator(path, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-                    std::string rel = fs::relative(it->path(), path, ec).generic_string();
+                const std::string drive = common::resolve_case_insensitive_path(path, "e");
+                const std::string &root = common::is_dir(drive) ? drive : path;
+                const std::string apps = common::resolve_case_insensitive_path(root, "system/apps");
+                for (auto it = fs::recursive_directory_iterator(apps, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                    std::string rel = fs::relative(it->path(), root, ec).generic_string();
                     paths.push_back(rel);
                 }
             } else {

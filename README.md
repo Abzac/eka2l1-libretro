@@ -2,6 +2,8 @@
 
 This fork of [WizzardSK/eka2l1-libretro](https://github.com/WizzardSK/eka2l1-libretro/tree/690821757ef92f0427e3942255408f13b9492f1c) adds the H700 frontend and worker, virtual card preparation and per-game profiles. The core changes handle application exit, queue input on the Symbian thread, resolve ROM-backed system bitmaps and cap frame waits at 10 ms to keep audio supplied. The tested SP configuration uses llvmpipe.
 
+The SP launcher opens a game's `E/` directly and shares its per-title `C/` directory with NGVM. The optional MMC path still supports installed-card profiles. The companion ngage-handheld release packages the matched worker, frontend and target C++ runtime.
+
 The changes are already applied. For the ARM64 core, initialize the upstream submodules with `git submodule update --init --recursive`, provision the Linux cross toolchain expected by [h700/build-source.sh](h700/build-source.sh), then run that script on Linux. It expects a conda-style AArch64 GCC sysroot in `h700/cross-build-env` and writes into `h700/aarch64-build`. The [H700 integration sources](h700) connect this core to the ngage-handheld launcher. The board-side build script assumes an existing runtime layout. Original project instructions follow.
 
 # EKA2L1 libretro core
@@ -44,7 +46,8 @@ The number keys are also on the keyboard (the number row and the keypad, with ke
 ## Content
 
 - `.n-gage`, `.sis`, `.sisx`: the core installs the package onto the device and launches it.
-- `.zip`, `.7z`, `.rar` or a folder: a classic N-Gage game card, the contents of its MMC (`system/apps/<game>/<game>.app` and the rest, as in the No-Intro set). The core copies it onto drive E before the phone boots and launches the game. Original cards carry a copy protection EKA2L1 does not get past; cracked dumps run.
+- A game package contains its card in `E/`, including `E/System/Apps/` and any other original card files. The desktop importer accepts this layout. The RG35XXSP launcher mounts `E/` directly. Optional `cover.png` and `controls.keys` beside `E/` belong to the launcher. Older packages with `System/` directly under the game name are also supported.
+- A `.zip`, `.7z` or `.rar` archive can contain a classic N-Gage card. The installer copies its card contents onto E before launching the game.
 - `.eka2l1`: a small text file naming an application that is installed already, as `uid: 0x<application UID>`.
 
 How a Symbian title is mapped onto the single file a frontend hands a core is described in [src/emu/libretro/CONTENT_MODEL.md](src/emu/libretro/CONTENT_MODEL.md).

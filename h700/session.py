@@ -1,4 +1,4 @@
-"""Launch one installed N-Gage MMC on EKA2L1 using the SP's normal RetroArch UI."""
+"""Launch an N-Gage folder or MMC with EKA2L1 on the SP."""
 import json
 import os
 from pathlib import Path
@@ -20,10 +20,17 @@ def saved_presets(root):
             root/'home/retroarch/config/EKA2L1/EKA2L1.glslp']
 
 
-def play(root, card, profile, env, log, *, package=None, saves=None, display=None):
+def play(root, card, profile, env, log, *, package=None, saves=None, display=None, shared=None):
     package = package or root/'eka2l1'
     base = package/'system/eka2l1'
-    store, archive = prepare_card(card, saves if saves is not None else save_root(root)/'EKA2L1')
+    is_folder = card.is_dir()
+    env = dict(env)
+    env.pop('EKA_FOLDER_SYSTEM', None)
+    shared = shared or save_root(root)/(card.name if is_folder else card.stem)
+    (shared/'C').mkdir(parents=True,exist_ok=True)
+    if not is_folder:
+        store, archive = prepare_card(card, saves if saves is not None else save_root(root)/'EKA2L1')
+    content = card
     options = json.loads((root/'buttons.json').read_text(encoding='utf-8-sig'))
     if len(options) != 14:
         raise ValueError('Invalid default N-Gage keypad')
@@ -42,12 +49,27 @@ def play(root, card, profile, env, log, *, package=None, saves=None, display=Non
             (sym/folder).symlink_to(base/folder)
         (sym/'drives/z').symlink_to(base/'drives/z')
         shutil.copyfile(base/'devices.yml',sym/'devices.yml')
-        for disk in ('c','d','e'):
-            (store/disk).mkdir(exist_ok=True)
-            (sym/'drives'/disk).symlink_to(store/disk)
-        index=store/'libretro-content.txt'
-        index.touch(exist_ok=True)
-        (sym/index.name).symlink_to(index)
+        (sym/'drives/c').symlink_to(shared/'C')
+        if is_folder:
+            from library_scan import application, card_root, uid
+            content = application(card)
+            archive = run/'game.eka2l1'
+            archive.write_text('uid: 0x%08x\n' % uid(content))
+            (sym/'drives/d').mkdir()
+            drive_e = card_root(card)
+            if drive_e == card:
+                # Legacy layout exposes only System and keeps guest-created root files.
+                drive_e = shared/'EKA2L1-E'
+                (drive_e/'System').mkdir(parents=True, exist_ok=True)
+                env['EKA_FOLDER_SYSTEM'] = str((card/content.relative_to(card).parts[0]).resolve())
+            (sym/'drives/e').symlink_to(drive_e.resolve(), target_is_directory=True)
+        else:
+            for disk in ('d','e'):
+                (store/disk).mkdir(exist_ok=True)
+                (sym/'drives'/disk).symlink_to(store/disk)
+            index=store/'libretro-content.txt'
+            index.touch(exist_ok=True)
+            (sym/index.name).symlink_to(index)
         mesa=run/'mesa'
         mesa.mkdir()
         for name,library in (('libEGL.so.1','libEGL.so.1.1.0'),('libGL.so.1','libGL.so.1.7.0')):
@@ -61,10 +83,10 @@ def play(root, card, profile, env, log, *, package=None, saves=None, display=Non
         cmd=['/mnt/vendor/deep/retro/retroarch64','-v','-c',str(display or root/'appearance/session.cfg'),
              '--appendconfig',str(on_close)]
         if preset: cmd+=['--set-shader='+preset]
-        cmd+=['-L',str(package/'eka2l1_library.so'),str(card)]
+        cmd+=['-L',str(package/'eka2l1_library.so'),str(content)]
         cmd=[sys.executable,str(root/'settings/controls_overlay.py'),str(guide_source),*cmd]
         cmd=[sys.executable,str(root/'settings/game_display.py'),*cmd]
-        print(f'N-Gage: {card.name}, core=EKA2L1, shader={preset}, saves={store}',file=log,flush=True)
+        print(f'N-Gage: {card.name}, core=EKA2L1, shader={preset}, C={shared/"C"}',file=log,flush=True)
         result=subprocess.run(cmd,cwd=run,env=env,stdout=log,stderr=log)
     for path,old in before.items():
         if path.is_file() and path.read_bytes()!=old:
