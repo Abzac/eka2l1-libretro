@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <libretro_state.h>
-#include <libretro_input_queue.h>
 
 #include <common/log.h>
 #include <common/thread.h>
@@ -12,6 +11,7 @@
 #include <cstdlib>
 
 #include <chrono>
+#include <thread>
 
 namespace eka2l1::libretro {
     // EKA2L1 runs its Symbian OS on a thread of its own and has no "run one
@@ -31,6 +31,11 @@ namespace eka2l1::libretro {
         }
 
         should_quit_.store(false);
+        os_thread_done_.store(false);
+        {
+            const std::lock_guard<std::mutex> guard(input_lock_);
+            input_quit_ = false;
+        }
         frame_ready_ = false;
         present_status_ = 0;
         frame_width_.store(0);
@@ -75,6 +80,9 @@ namespace eka2l1::libretro {
 
         frame_ready_ = false;
 
+        // Less than a frame of the frontend's: with nothing new to show it
+        // repeats the last one at its usual rate, and a run's worth of sound
+        // (1/60 s) never takes longer than that to come
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(10);
 
         while (!frame_ready_ && !should_quit_.load()) {
@@ -112,9 +120,9 @@ namespace eka2l1::libretro {
         }
 
         while (!should_quit_.load()) {
-            host_input::deliver(winserv_.load());
             symsys->loop();
         }
+        os_thread_done_.store(true);
     }
 
     void emulator::shut_down() {
@@ -137,16 +145,28 @@ namespace eka2l1::libretro {
         if (os_thread_ && os_thread_->joinable()) {
             if (symsys && symsys->get_cpu()) {
                 symsys->request_exit();
-                if (auto *kernel = symsys->get_kernel_system()) {
-                    kernel->stop_cores_idling();
-                }
             }
             step("join guest");
+            // With no guest thread to run (a title that did not start, or
+            // one waiting on a timer) the scheduler idles on an event that
+            // only a new ready thread sets: woken until the thread is out
+            while (!os_thread_done_.load()) {
+                if (symsys) {
+                    if (kernel_system *kern = symsys->get_kernel_system()) {
+                        kern->stop_cores_idling();
+                    }
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
             os_thread_->join();
         }
 
         os_thread_.reset();
-        host_input::deliver(nullptr);
+
+        // Its last event may wait for the kernel lock until the driver's
+        // abort above has let a timer go: joined before the window server
+        // it hands events to goes
+        stop_input_thread();
 
         // The window server goes with the system
         winserv_.store(nullptr);

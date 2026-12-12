@@ -2,7 +2,7 @@ if (WIN32)
     set(CUSTOM_COMMON_SOURCE
             src/watcher_win32.h
             src/watcher_win32.cpp)
-elseif (UNIX AND NOT APPLE)
+elseif (UNIX AND NOT APPLE AND NOT NINTENDO_SWITCH2)
     set(CUSTOM_COMMON_SOURCE
             src/watcher_unix.h
             src/watcher_unix.cpp)
@@ -13,6 +13,9 @@ else ()
 endif ()
 
 add_library(common
+        include/common/path_types.h
+        src/path_types.cpp
+        src/path_case_folding.inl
         include/common/applauncher.h
         include/common/archive.h
         include/common/arghandler.h

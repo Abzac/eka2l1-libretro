@@ -1,11 +1,11 @@
 include(ExternalProject)
 include(CheckSymbolExists)
 
-# Several of the vendored projects still declare a cmake_minimum_required below
-# 3.5, which CMake 4 refuses outright. They are not ours to change -- two of them
-# are submodules of dynarmic -- so the floor is relaxed for this subtree only,
-# rather than making every caller pass the flag.
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+# Several vendored projects still declare a cmake_minimum_required below 3.10,
+# which CMake 4 refuses (< 3.5) or warns about as deprecated. They are not ours
+# to change -- some are submodules of dynarmic -- so the floor is raised for this
+# subtree only, rather than making every caller pass the flag.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 
 # libarchive is the one archive reader in this tree: device dumps packed as .7z, N-Gage game cards as
 # .zip / .7z / .rar. It is here rather than a bare 7z decoder so that another container is a matter of
@@ -142,6 +142,10 @@ target_include_directories(pugixml PUBLIC pugixml/src)
 
 # fmt
 add_subdirectory(fmt)
+if (ANDROID)
+    # fmt 11.2 uses malloc/free in a public header without including <stdlib.h>.
+    target_compile_options(fmt PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include stdlib.h>")
+endif()
 add_library(fmt::fmt ALIAS fmt)
 set (fmt_DIR fmt)
 
@@ -215,7 +219,32 @@ if (NOT ARCHITECTURE_ARM32 AND (NOT EKA2L1_IOS OR EKA2L1_IOS_DYNARMIC))
     # On iOS, dynarmic is only compiled when EKA2L1_IOS_DYNARMIC is set
     # (simulator default, sideload-only device builds); App Store / TestFlight
     # builds omit it entirely.
+    if (NINTENDO_SWITCH2)
+        # Switch 2: code goes into libounce's JIT memory (written through its
+        # writable view, published per block) instead of an mmap'ed RWX block,
+        # and only the 32-bit frontend Symbian needs
+        set(DYNARMIC_FRONTENDS "A32" CACHE STRING "" FORCE)
+        set(EKA2L1_DYNARMIC_PATCH "${CMAKE_SOURCE_DIR}/src/emu/libretro/switch2/dynarmic_switch2.patch")
+        execute_process(COMMAND git apply --check "${EKA2L1_DYNARMIC_PATCH}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dynarmic" RESULT_VARIABLE EKA2L1_DYNARMIC_PATCH_RC OUTPUT_QUIET ERROR_QUIET)
+        if (EKA2L1_DYNARMIC_PATCH_RC EQUAL 0)
+            execute_process(COMMAND git apply "${EKA2L1_DYNARMIC_PATCH}"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dynarmic" COMMAND_ERROR_IS_FATAL ANY)
+        else()
+            # already applied (a second configure), else a JIT that cannot run there
+            execute_process(COMMAND git apply -R --check "${EKA2L1_DYNARMIC_PATCH}"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dynarmic" COMMAND_ERROR_IS_FATAL ANY)
+        endif()
+    elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dynarmic/src/dynarmic/backend/arm64/switch2_code_block.h")
+        # a checkout a Switch 2 build patched before (a CI runner's reused tree)
+        execute_process(COMMAND git apply -R "${CMAKE_SOURCE_DIR}/src/emu/libretro/switch2/dynarmic_switch2.patch"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dynarmic" COMMAND_ERROR_IS_FATAL ANY)
+    endif()
     add_subdirectory(dynarmic)
+    if (ANDROID)
+        # Dynarmic's bundled Boost still inherits from std::unary_function.
+        target_compile_definitions(dynarmic PRIVATE _LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION=1)
+    endif()
 endif()
 
 # lunasvg 3.5.0 (upstream submodule) bundles the plutovg rasterizer. Turn off
@@ -261,6 +290,43 @@ target_compile_definitions(microprofile PUBLIC MICROPROFILE_ENABLED=0 MICROPROFI
 add_library(xxHash STATIC xxHash/xxhash.c)
 target_include_directories(xxHash PUBLIC xxHash)
 
+## opencore-amr: backs FFmpeg's libopencore_amrnb encoder.
+set(OPENCORE_AMRNB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/opencore-amr/opencore/codecs_v2/audio/gsm_amr/amr_nb")
+file(GLOB OPENCORE_AMRNB_SOURCES
+    "${OPENCORE_AMRNB_DIR}/dec/src/*.cpp" "${OPENCORE_AMRNB_DIR}/enc/src/*.cpp" "${OPENCORE_AMRNB_DIR}/common/src/*.cpp")
+# Same exclusions as upstream amrnb/Makefile.am: wrappers we do not use and duplicates of encoder files.
+list(REMOVE_ITEM OPENCORE_AMRNB_SOURCES
+    "${OPENCORE_AMRNB_DIR}/dec/src/decoder_gsm_amr.cpp"
+    "${OPENCORE_AMRNB_DIR}/dec/src/pvgsmamrdecoder.cpp"
+    "${OPENCORE_AMRNB_DIR}/enc/src/gsmamr_encoder_wrapper.cpp"
+    "${OPENCORE_AMRNB_DIR}/common/src/bits2prm.cpp"
+    "${OPENCORE_AMRNB_DIR}/common/src/copy.cpp"
+    "${OPENCORE_AMRNB_DIR}/common/src/div_32.cpp"
+    "${OPENCORE_AMRNB_DIR}/common/src/l_abs.cpp"
+    "${OPENCORE_AMRNB_DIR}/common/src/r_fft.cpp"
+    "${OPENCORE_AMRNB_DIR}/common/src/vad1.cpp"
+    "${OPENCORE_AMRNB_DIR}/common/src/vad2.cpp")
+list(APPEND OPENCORE_AMRNB_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/opencore-amr/amrnb/wrapper.cpp")
+
+add_library(opencore-amrnb STATIC ${OPENCORE_AMRNB_SOURCES})
+# Compiled as C like upstream's --enable-compile-c, so FFmpeg's configure links it without a C++ runtime.
+set_source_files_properties(${OPENCORE_AMRNB_SOURCES} PROPERTIES LANGUAGE C)
+set_property(TARGET opencore-amrnb PROPERTY C_STANDARD 99)
+target_include_directories(opencore-amrnb
+    PUBLIC opencore-amr/amrnb
+    PRIVATE opencore-amr/oscl
+        "${OPENCORE_AMRNB_DIR}/common/include"
+        "${OPENCORE_AMRNB_DIR}/dec/include"
+        "${OPENCORE_AMRNB_DIR}/dec/src"
+        "${OPENCORE_AMRNB_DIR}/enc/src"
+        opencore-amr/opencore/codecs_v2/audio/gsm_amr/common/dec/include)
+if (MSVC)
+    target_compile_options(opencore-amrnb PRIVATE /TC /W0)
+else()
+    # The fixed-point codec shifts negative values by design; keep UBSan reports to code we maintain.
+    target_compile_options(opencore-amrnb PRIVATE -x c -w -fno-sanitize=undefined)
+endif()
+
 if (BUILD_TOOLS)
     find_package(LibClang QUIET)
 
@@ -288,9 +354,10 @@ target_link_libraries(Vulkan INTERFACE ${Vulkan_LIBRARIES})
 # Cubeb
 option (BUILD_TOOLS "Build tools" OFF)
 option (BUILD_TESTS "Build cubeb tests" OFF)
-
-# Forcefully disable AAudio (we build with API target 21 minimum)
-set (USE_AAUDIO FALSE CACHE INTERNAL "" FORCE)
+# Keep the resampler in the binary instead of linking a system speexdsp if one is found
+option (BUNDLE_SPEEX "Bundle the speex library" ON)
+# Sanitizers come from the global compiler flags, not cubeb's sanitizers-cmake
+option (USE_SANITIZERS "Use sanitizers" OFF)
 
 if (NOT EKA2L1_IOS)
     # iOS uses a native AURemoteIO audio_driver (see
@@ -303,6 +370,18 @@ endif()
 # FFMPEG
 option(EKA2L1_IOS_ENABLE_FFMPEG "Build FFmpeg audio/video support on iOS" ON)
 if(NOT EKA2L1_IOS OR EKA2L1_IOS_ENABLE_FFMPEG)
+    if (NINTENDO_SWITCH2)
+        # FFmpeg's aarch64 assembly addresses its tables in a way a shared
+        # object (the Switch 2 core) cannot relocate: it is built without
+        # assembly there. The submodule's CMakeLists.txt takes the option here.
+        file(READ "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/CMakeLists.txt" FFMPEG_CMAKE)
+        if (NOT FFMPEG_CMAKE MATCHES "NINTENDO_SWITCH2")
+            string(REPLACE "list(APPEND ffmpeg_options \"--extra-cflags="
+                "if(NINTENDO_SWITCH2)\n    list(APPEND ffmpeg_options --disable-asm)\nendif()\nlist(APPEND ffmpeg_options \"--extra-cflags="
+                FFMPEG_CMAKE "${FFMPEG_CMAKE}")
+            file(WRITE "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg/CMakeLists.txt" "${FFMPEG_CMAKE}")
+        endif()
+    endif()
     add_subdirectory(ffmpeg)
     set(EKA2L1_HAVE_FFMPEG ON CACHE INTERNAL "FFmpeg is available for this build" FORCE)
 else()
@@ -321,6 +400,15 @@ option(CAPSTONE_XCORE_SUPPORT "XCore support" OFF)
 option(CAPSTONE_X86_SUPPORT "x86 support" OFF)
 
 add_subdirectory(capstone EXCLUDE_FROM_ALL)
+if (NINTENDO_SWITCH2)
+    # capstone's SH disassembler has variables named read and write: without
+    # the Switch 2 compatibility header (src/emu/libretro/switch2/compat.h)
+    foreach (cs_target capstone capstone-static capstone-shared)
+        if (TARGET ${cs_target})
+            target_compile_definitions(${cs_target} PRIVATE EKA2L1_NO_COMPAT)
+        endif()
+    endforeach()
+endif()
 
 # libfat
 add_subdirectory(libfat)
@@ -387,8 +475,54 @@ option(LIBUV_BUILD_BENCH "Build bench for libuv" OFF)
 option(BUILD_UVW_LIBS "Build UVW libraries" ON)
 option(FETCH_LIBUV "Fetch the libuv repo using CMake FetchContent facility" ON)
 set (BUILD_TESTING OFF CACHE INTERNAL "Enable testing with ctest." FORCE)
+# uvw would otherwise add -stdlib=libc++ as a PUBLIC compile option wherever libc++ is
+# installed, regardless of the standard library the rest of the build links against.
+set(USE_LIBCPP OFF CACHE BOOL "" FORCE)
 
 add_subdirectory(uvw)
+if (NINTENDO_SWITCH2)
+    # newlib's struct rusage has only the times: libuv copies the rest only
+    # where they exist
+    FetchContent_GetProperties(libuv)
+    if (libuv_SOURCE_DIR AND EXISTS "${libuv_SOURCE_DIR}/src/unix/core.c")
+        file(READ "${libuv_SOURCE_DIR}/src/unix/core.c" UV_CORE)
+        string(REPLACE "#if !defined(__MVS__) && !defined(__HAIKU__)\n  rusage->ru_maxrss"
+            "#if !defined(__MVS__) && !defined(__HAIKU__) && !defined(__SWITCH2__)\n  rusage->ru_maxrss" UV_CORE_NEW "${UV_CORE}")
+        if (NOT UV_CORE_NEW STREQUAL UV_CORE)
+            file(WRITE "${libuv_SOURCE_DIR}/src/unix/core.c" "${UV_CORE_NEW}")
+        endif()
+    endif()
+    # its loop with the fields posix-poll.c needs (uv/posix.h), as on QNX
+    if (libuv_SOURCE_DIR AND EXISTS "${libuv_SOURCE_DIR}/include/uv/unix.h")
+        file(READ "${libuv_SOURCE_DIR}/include/uv/unix.h" UV_UNIX)
+        string(REPLACE "defined(__QNX__)    || \\\n" "defined(__QNX__)    || defined(__SWITCH2__) || \\\n" UV_UNIX_NEW "${UV_UNIX}")
+        if (NOT UV_UNIX_NEW STREQUAL UV_UNIX)
+            file(WRITE "${libuv_SOURCE_DIR}/include/uv/unix.h" "${UV_UNIX_NEW}")
+        endif()
+    endif()
+    # libuv knows no Switch 2: the platform part from its portable files
+    # (poll(), clock_gettime, no process title, no file events, getifaddrs);
+    # the rest it asks the system for is in src/emu/libretro/switch2/compat.c
+    foreach (uv_target uv uv_a)
+        if (TARGET ${uv_target} AND libuv_SOURCE_DIR)
+            target_sources(${uv_target} PRIVATE
+                "${libuv_SOURCE_DIR}/src/unix/posix-poll.c"
+                "${libuv_SOURCE_DIR}/src/unix/posix-hrtime.c"
+                "${libuv_SOURCE_DIR}/src/unix/no-proctitle.c"
+                "${libuv_SOURCE_DIR}/src/unix/no-fsevents.c"
+                "${libuv_SOURCE_DIR}/src/unix/bsd-ifaddrs.c")
+        endif()
+    endforeach()
+endif()
+if (ANDROID)
+    foreach (uv_target uv uv_a)
+        if (TARGET ${uv_target})
+            # Both libuv and its callers must select the same uv_barrier_t layout.
+            target_compile_options(${uv_target} PUBLIC
+                "SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/compat/libuv-android.h\"")
+        endif()
+    endforeach()
+endif()
 add_subdirectory(uvlooper)
 
 # UPNP

@@ -2,8 +2,16 @@
 
 What changed in the libretro core of this fork, newest first. Changes that come with a merge of upstream EKA2L1 are in upstream's own history; a merge is noted here with the upstream version it brought in.
 
+## December 2026
+
+- A key press or touch no longer freezes the core: they reached the window server on RetroArch's thread, which is also the graphics driver's, and took the kernel lock there; a timer that held that lock while it waited for the driver (a screen redraw) waited forever. Input now goes to the window server from a thread of its own.
+- Closing a game no longer crashes RetroArch (a crash that took minutes while the system wrote its core dump, and looked like a freeze): fonts freed after the graphics driver, from the window clients' redraw stores, skip the driver.
+
 ## November 2026
 
+- Merged upstream EKA2L1 up to c1d921acc (480 commits since 11f5b6cd1: the ekalynx ARM recompiler faster, kernel fixes, host and guest paths as types of their own, devices from archives of Nokia flash files, libarchive with a RAR fix). The core follows upstream's path types.
+- Closing content no longer hangs when no guest thread is running (a game card that did not start, or a title idling on a timer): the kernel's idle wait is woken until the emulator's thread is out. RetroArch waited for it forever.
+- Game cards with a folder beside the game's that is no application (Tony Hawk's Pro Skater's "tony", an .app with no UID) install: such folders are left out when choosing the card's game, which failed with "more than one data folder".
 - Content: a classic N-Gage game card - the contents of its MMC as a `.zip`, a `.7z`, a `.rar` or a folder - is copied onto drive E before the phone boots and its game launched; the next load of the same file launches it straight away. Until now only installable packages (`.sis`, `.sisx`, `.n-gage`) could be loaded, and the N-Gage's own games are not packages.
 - Merged from the bring-up branch: the screen, controls, the Device option, sound and the system brought up as standalone does (below, under October); gouchi ran an S60v3 game with it.
 

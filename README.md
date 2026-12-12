@@ -1,6 +1,6 @@
 # EKA2L1 libretro for the Anbernic RG35XXSP
 
-This fork of [WizzardSK/eka2l1-libretro](https://github.com/WizzardSK/eka2l1-libretro/tree/690821757ef92f0427e3942255408f13b9492f1c) adds the H700 frontend and worker, virtual card preparation and per-game profiles. The core changes handle application exit, queue input on the Symbian thread, resolve ROM-backed system bitmaps and cap frame waits at 10 ms to keep audio supplied. The tested SP configuration uses llvmpipe.
+This experimental H700 branch integrates [WizzardSK/eka2l1-libretro at 27ea009](https://github.com/WizzardSK/eka2l1-libretro/tree/27ea00953f469a1f4c78812a373b89eb9f6ce29e). The H700 frontend and worker provide per-game controls and profiles. The core returns to the launcher when the game exits and waits up to 10 ms for a frame to keep audio supplied. Input delivery and ROM-backed system bitmap handling use the upstream implementations. The reference SP configuration uses llvmpipe.
 
 The SP launcher opens a game's `E/` directly and shares its per-title `C/` directory with NGVM. The optional MMC path still supports installed-card profiles. The companion [ngage-handheld](../../../ngage-handheld) release packages the matched worker, frontend and target C++ runtime.
 
