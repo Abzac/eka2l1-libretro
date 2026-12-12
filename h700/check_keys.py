@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-root=Path('/mnt/mmc/N-Gage-PoC')
+root=Path('/mnt/mmc/N-Gage')
 library=root.parent/'Roms/N-Gage'
 pad='B Y Select Start Up Down Left Right A X L1 R1 L2 R2'.split()
 phone='up down left right a b x y l r select start 0 1 2 3 4 5 6 7 8 9 star hash lsoft rsoft clear'.split()
