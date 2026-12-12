@@ -1,0 +1,94 @@
+name: Build EKA2L1 for H700
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ngage-h700]
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Cross-compile the Symbian core
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Recreate the pinned cross compiler
+        run: |
+          "$CONDA/bin/conda" create -y --override-channels -c conda-forge \
+            --prefix "$PWD/h700/cross-build-env" --file h700/conda-linux-64.lock
+      - name: Build the release core for AArch64
+        working-directory: h700
+        env:
+          EKA_BUILD_JOBS: '4'
+        run: |
+          bash build-source.sh
+          mkdir -p "$RUNNER_TEMP/eka-core"
+          striptool="$PWD/cross-build-env/bin/aarch64-conda-linux-gnu-strip"
+          "$striptool" --strip-unneeded -o "$RUNNER_TEMP/eka-core/eka2l1_libretro.so" aarch64-build/bin/eka2l1_libretro.so
+          "$striptool" --strip-unneeded -o "$RUNNER_TEMP/eka-core/libstdc++.so.6" cross-build-env/lib/gcc/aarch64-conda-linux-gnu/13.4.0/libstdc++.so.6.0.32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eka2l1-cross-core
+          path: ${{ runner.temp }}/eka-core/
+          if-no-files-found: error
+          retention-days: 1
+
+  player:
+    name: Build and verify the RetroArch bridge and worker
+    needs: core
+    runs-on: ubuntu-22.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: eka2l1-cross-core
+          path: bundle
+      - name: Build the Cortex-A53 bridge and worker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential libegl1-mesa-dev libgl-dev
+          sh h700/build-player.sh "$PWD/bundle"
+      - name: Load both libraries and start the worker on AArch64
+        working-directory: bundle
+        run: |
+          for file in eka2l1_libretro.so eka2l1_library.so worker libstdc++.so.6; do
+            readelf -h "$file" | grep -E 'Machine: +AArch64'
+          done
+          export LD_LIBRARY_PATH="$PWD"
+          /usr/bin/python3 - <<'PY'
+          import ctypes
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+
+          for name in ("eka2l1_libretro.so", "eka2l1_library.so"):
+              core = ctypes.CDLL(str(Path(name).resolve()))
+              assert core.retro_api_version() == 1, name
+              print(name, "loads with libretro API 1")
+          assert str(Path("libstdc++.so.6").resolve()) in Path("/proc/self/maps").read_text()
+
+          # A missing IPC session makes the worker exit with 3 after its loader has run.
+          with tempfile.TemporaryDirectory() as tmp:
+              env = dict(os.environ, EKA_IPC=str(Path(tmp) / "missing"), LD_BIND_NOW="1")
+              worker = subprocess.run(["./worker", tmp, "unused", "unused"], env=env)
+              assert worker.returncode == 3, worker.returncode
+          PY
+      - name: Package the components with the worker's executable permission
+        run: |
+          (cd bundle && sha256sum eka2l1_libretro.so eka2l1_library.so worker libstdc++.so.6 > SHA256SUMS)
+          tar -C bundle -czf eka2l1-h700-aarch64.tar.gz eka2l1_libretro.so eka2l1_library.so worker libstdc++.so.6 SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eka2l1-h700-aarch64
+          path: eka2l1-h700-aarch64.tar.gz
+          if-no-files-found: error

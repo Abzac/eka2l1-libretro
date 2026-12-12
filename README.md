@@ -4,6 +4,8 @@ This fork of [WizzardSK/eka2l1-libretro](https://github.com/WizzardSK/eka2l1-lib
 
 The SP launcher opens a game's `E/` directly and shares its per-title `C/` directory with NGVM. The optional MMC path still supports installed-card profiles. The companion [ngage-handheld](../../../ngage-handheld) release packages the matched worker, frontend and target C++ runtime.
 
+The [H700 build in GitHub Actions](../../actions/workflows/h700.yml) compiles the core from source and builds the RetroArch bridge and worker on an AArch64 Linux runner. Its `eka2l1-h700-aarch64` artifact contains `eka2l1_libretro.so`, `eka2l1_library.so`, the executable `worker`, their matching C++ runtime and SHA-256 checksums. Extract the tar archive inside the download to preserve the worker's executable permission.
+
 The changes are already applied. For the ARM64 core, initialize the upstream submodules with `git submodule update --init --recursive`, provision the Linux cross toolchain expected by [h700/build-source.sh](h700/build-source.sh), then run that script on Linux. Recreate the reference compiler on x86-64 Linux with `conda create -y -p "$PWD/h700/cross-build-env" --file h700/conda-linux-64.lock` from this checkout. The build uses this AArch64 GCC sysroot and writes into `h700/aarch64-build`. The [H700 integration sources](h700) connect this core to the ngage-handheld launcher. The board-side build script assumes an existing runtime layout. Original project instructions follow.
 
 # EKA2L1 libretro core
