@@ -2,9 +2,9 @@
 
 This fork of [WizzardSK/eka2l1-libretro](https://github.com/WizzardSK/eka2l1-libretro/tree/690821757ef92f0427e3942255408f13b9492f1c) adds the H700 frontend and worker, virtual card preparation and per-game profiles. The core changes handle application exit, queue input on the Symbian thread, resolve ROM-backed system bitmaps and cap frame waits at 10 ms to keep audio supplied. The tested SP configuration uses llvmpipe.
 
-The SP launcher opens a game's `E/` directly and shares its per-title `C/` directory with NGVM. The optional MMC path still supports installed-card profiles. The companion ngage-handheld release packages the matched worker, frontend and target C++ runtime.
+The SP launcher opens a game's `E/` directly and shares its per-title `C/` directory with NGVM. The optional MMC path still supports installed-card profiles. The companion [ngage-handheld](../../../ngage-handheld) release packages the matched worker, frontend and target C++ runtime.
 
-The changes are already applied. For the ARM64 core, initialize the upstream submodules with `git submodule update --init --recursive`, provision the Linux cross toolchain expected by [h700/build-source.sh](h700/build-source.sh), then run that script on Linux. It expects a conda-style AArch64 GCC sysroot in `h700/cross-build-env` and writes into `h700/aarch64-build`. The [H700 integration sources](h700) connect this core to the ngage-handheld launcher. The board-side build script assumes an existing runtime layout. Original project instructions follow.
+The changes are already applied. For the ARM64 core, initialize the upstream submodules with `git submodule update --init --recursive`, provision the Linux cross toolchain expected by [h700/build-source.sh](h700/build-source.sh), then run that script on Linux. Recreate the reference compiler on x86-64 Linux with `conda create -y -p "$PWD/h700/cross-build-env" --file h700/conda-linux-64.lock` from this checkout. The build uses this AArch64 GCC sysroot and writes into `h700/aarch64-build`. The [H700 integration sources](h700) connect this core to the ngage-handheld launcher. The board-side build script assumes an existing runtime layout. Original project instructions follow.
 
 # EKA2L1 libretro core
 

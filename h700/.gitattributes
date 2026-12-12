@@ -1,0 +1,2 @@
+*.sh text eol=lf
+conda-linux-64.lock text eol=lf
